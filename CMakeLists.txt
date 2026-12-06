@@ -92,6 +92,15 @@ set(FCSV_SOURCES
 set(LIBFCSV_NAME fcsv)
 set(LIBFCSV_FORTRAN_MODULE_DIR "${CMAKE_CURRENT_BINARY_DIR}/${LIBFCSV_NAME}_include")
 
+# Where the .mod files actually end up. Visual Studio generators (Intel Fortran)
+# append a per-configuration subdirectory to Fortran_MODULE_DIRECTORY, e.g.
+# fcsv_include/Release; other generators use it as is. (See issue #22.)
+if(CMAKE_GENERATOR MATCHES "^Visual Studio")
+    set(LIBFCSV_FORTRAN_MODULE_OUTPUT_DIR "${LIBFCSV_FORTRAN_MODULE_DIR}/$<CONFIG>")
+else()
+    set(LIBFCSV_FORTRAN_MODULE_OUTPUT_DIR "${LIBFCSV_FORTRAN_MODULE_DIR}")
+endif()
+
 add_library(${LIBFCSV_NAME} ${FCSV_SOURCES})
 add_library(${PROJECT_NAME}::${LIBFCSV_NAME} ALIAS ${LIBFCSV_NAME})
 
@@ -105,7 +114,7 @@ set_target_properties(${LIBFCSV_NAME} PROPERTIES
 
 # Consumers need the .mod files on their include path
 target_include_directories(${LIBFCSV_NAME} PUBLIC
-    $<BUILD_INTERFACE:${LIBFCSV_FORTRAN_MODULE_DIR}>
+    $<BUILD_INTERFACE:${LIBFCSV_FORTRAN_MODULE_OUTPUT_DIR}>
     $<INSTALL_INTERFACE:${CSV_FORTRAN_MODULE_INSTALL_DIR}>
 )
 
@@ -130,7 +139,7 @@ if(CSV_FORTRAN_INSTALL)
 
     # All the module files (csv_module.mod depends on the others).
     # Note: .mod files are specific to the compiler (and its version) that built them.
-    install(DIRECTORY "${LIBFCSV_FORTRAN_MODULE_DIR}/"
+    install(DIRECTORY "${LIBFCSV_FORTRAN_MODULE_OUTPUT_DIR}/"
         DESTINATION "${CSV_FORTRAN_MODULE_INSTALL_DIR}"
         FILES_MATCHING
         PATTERN "*.mod"
