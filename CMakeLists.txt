@@ -1,9 +1,12 @@
-cmake_minimum_required(VERSION 3.17)
+cmake_minimum_required(VERSION 3.17...4.5)
 
 # Keep the version in sync with fpm.toml
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/fpm.toml" _fcsv_version_line
-     REGEX "^version *= *\"[0-9.]+\"")
+     REGEX "^version *= *\"[0-9]+(\\.[0-9]+)*\"")
 string(REGEX REPLACE "^version *= *\"([0-9.]+)\".*" "\\1" _fcsv_version "${_fcsv_version_line}")
+if(NOT _fcsv_version MATCHES "^[0-9]+(\\.[0-9]+)*$")
+    message(FATAL_ERROR "Could not read the csv-fortran version from fpm.toml")
+endif()
 
 project(csv-fortran
         LANGUAGES Fortran
@@ -12,14 +15,12 @@ project(csv-fortran
         HOMEPAGE_URL "https://github.com/jacobwilliams/csv-fortran")
 
 # Are we the main project, or included by another one (add_subdirectory/FetchContent)?
+# (PROJECT_IS_TOP_LEVEL needs CMake 3.21)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     set(CSV_FORTRAN_IS_TOP_LEVEL ON)
 else()
     set(CSV_FORTRAN_IS_TOP_LEVEL OFF)
 endif()
-
-# Append local CMake module directory
-list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 ###############################################################################
 ## Options ####################################################################
@@ -28,19 +29,31 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 # Set fortran compiler with environment variable FC or CMake option
 # -D CMAKE_Fortran_COMPILER
 
-option(CSV_FORTRAN_BUILD_TESTS "Build and register the csv-fortran tests" ${CSV_FORTRAN_IS_TOP_LEVEL})
-option(CSV_FORTRAN_INSTALL "Generate install rules for csv-fortran" ${CSV_FORTRAN_IS_TOP_LEVEL})
-
 if(CSV_FORTRAN_IS_TOP_LEVEL)
-    # Show your work...
-    set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+    # Defines BUILD_TESTING (default ON) and the targets needed for `ctest -T memcheck`
+    include(CTest)
+
+    # Show your work... (unless the user said otherwise; the generator creates
+    # this cache entry with an empty value, so empty means "not chosen")
+    if("${CMAKE_EXPORT_COMPILE_COMMANDS}" STREQUAL "" AND NOT DEFINED ENV{CMAKE_EXPORT_COMPILE_COMMANDS})
+        set(CMAKE_EXPORT_COMPILE_COMMANDS ON CACHE BOOL "Write compile_commands.json" FORCE)
+    endif()
 
     # Default to a debug build (matches the historical behavior of this project)
-    if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    get_property(_fcsv_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    if(NOT _fcsv_multi_config AND NOT CMAKE_BUILD_TYPE)
         set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
         set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS Debug Release RelWithDebInfo MinSizeRel)
     endif()
 endif()
+
+if(CSV_FORTRAN_IS_TOP_LEVEL AND BUILD_TESTING)
+    set(_fcsv_build_tests_default ON)
+else()
+    set(_fcsv_build_tests_default OFF)
+endif()
+option(CSV_FORTRAN_BUILD_TESTS "Build and register the csv-fortran tests" ${_fcsv_build_tests_default})
+option(CSV_FORTRAN_INSTALL "Generate install rules for csv-fortran" ${CSV_FORTRAN_IS_TOP_LEVEL})
 
 ###############################################################################
 ## Dependencies and CMake Modules  ############################################
@@ -49,26 +62,23 @@ endif()
 # Set default installation paths; should be invoked after setting project language(s)
 include(GNUInstallDirs)
 
-# Manage Fortran compiler options
-include(FortranHelper)
+# Compiler flags: FCSV_FORTRAN_FLAGS and FCSV_FORTRAN_FLAGS_DEBUG.
+# (included by path so that a parent project's module of the same name can't shadow it)
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/FortranHelper.cmake")
 
 set(CSV_FORTRAN_MODULE_INSTALL_DIR "${CMAKE_INSTALL_INCLUDEDIR}/${PROJECT_NAME}"
     CACHE STRING "Install directory (relative to prefix) for the Fortran .mod files")
+set(CSV_FORTRAN_CMAKE_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/cmake/${PROJECT_NAME}"
+    CACHE STRING "Install directory (relative to prefix) for the CMake package files")
+mark_as_advanced(CSV_FORTRAN_MODULE_INSTALL_DIR CSV_FORTRAN_CMAKE_INSTALL_DIR)
 
 ###############################################################################
 ## Build ######################################################################
 ###############################################################################
 
-# Warnings are always on; runtime checks only in Debug builds.
+# Warnings always; runtime checks in Debug builds only.
 # These are PRIVATE so they do not leak into projects that link to fcsv.
-set(FCOPTS ${FCOPT_WALL})
-set(FCOPTS_DEBUG
-    ${FCOPT_FCHECKALL}
-    ${FCOPT_DEBUG}
-    ${FCOPT_BACKTRACE}
-    ${FCOPT_NO_OPTIMIZATION}
-)
-message(STATUS "Fortran compiler options for csv-fortran: ${FCOPTS} (Debug adds: ${FCOPTS_DEBUG})")
+message(STATUS "csv-fortran Fortran flags: ${FCSV_FORTRAN_FLAGS} (Debug adds: ${FCSV_FORTRAN_FLAGS_DEBUG})")
 
 set(FCSV_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
 set(FCSV_SOURCES
@@ -81,7 +91,6 @@ set(FCSV_SOURCES
 # Library target. Static by default; honors BUILD_SHARED_LIBS.
 set(LIBFCSV_NAME fcsv)
 set(LIBFCSV_FORTRAN_MODULE_DIR "${CMAKE_CURRENT_BINARY_DIR}/${LIBFCSV_NAME}_include")
-file(MAKE_DIRECTORY "${LIBFCSV_FORTRAN_MODULE_DIR}")
 
 add_library(${LIBFCSV_NAME} ${FCSV_SOURCES})
 add_library(${PROJECT_NAME}::${LIBFCSV_NAME} ALIAS ${LIBFCSV_NAME})
@@ -89,6 +98,9 @@ add_library(${PROJECT_NAME}::${LIBFCSV_NAME} ALIAS ${LIBFCSV_NAME})
 set_target_properties(${LIBFCSV_NAME} PROPERTIES
     Fortran_MODULE_DIRECTORY "${LIBFCSV_FORTRAN_MODULE_DIR}"
     VERSION "${PROJECT_VERSION}"
+    SOVERSION "${PROJECT_VERSION_MAJOR}"
+    # Fortran has no dllexport attributes; export everything from a Windows DLL
+    WINDOWS_EXPORT_ALL_SYMBOLS ON
 )
 
 # Consumers need the .mod files on their include path
@@ -98,8 +110,8 @@ target_include_directories(${LIBFCSV_NAME} PUBLIC
 )
 
 target_compile_options(${LIBFCSV_NAME} PRIVATE
-    ${FCOPTS}
-    $<$<CONFIG:Debug>:${FCOPTS_DEBUG}>
+    ${FCSV_FORTRAN_FLAGS}
+    "$<$<CONFIG:Debug>:${FCSV_FORTRAN_FLAGS_DEBUG}>"
 )
 
 ###############################################################################
@@ -116,7 +128,8 @@ if(CSV_FORTRAN_INSTALL)
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
     )
 
-    # All the module files (csv_module.mod depends on the others)
+    # All the module files (csv_module.mod depends on the others).
+    # Note: .mod files are specific to the compiler (and its version) that built them.
     install(DIRECTORY "${LIBFCSV_FORTRAN_MODULE_DIR}/"
         DESTINATION "${CSV_FORTRAN_MODULE_INSTALL_DIR}"
         FILES_MATCHING
@@ -125,8 +138,6 @@ if(CSV_FORTRAN_INSTALL)
     )
 
     # Allow find_package(csv-fortran) and target csv-fortran::fcsv
-    set(CSV_FORTRAN_CMAKE_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/cmake/${PROJECT_NAME}")
-
     install(EXPORT ${PROJECT_NAME}-targets
         NAMESPACE ${PROJECT_NAME}::
         DESTINATION "${CSV_FORTRAN_CMAKE_INSTALL_DIR}"
@@ -136,6 +147,7 @@ if(CSV_FORTRAN_INSTALL)
         "${CMAKE_CURRENT_SOURCE_DIR}/cmake/csv-fortranConfig.cmake.in"
         "${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}Config.cmake"
         INSTALL_DESTINATION "${CSV_FORTRAN_CMAKE_INSTALL_DIR}"
+        NO_SET_AND_CHECK_MACRO
     )
     write_basic_package_version_file(
         "${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}ConfigVersion.cmake"
@@ -147,6 +159,24 @@ if(CSV_FORTRAN_INSTALL)
         "${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}ConfigVersion.cmake"
         DESTINATION "${CSV_FORTRAN_CMAKE_INSTALL_DIR}"
     )
+
+    # Documentation and example data (only when building csv-fortran itself)
+    if(CSV_FORTRAN_IS_TOP_LEVEL)
+        install(FILES
+            "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE"
+            "${CMAKE_CURRENT_SOURCE_DIR}/README.md"
+            DESTINATION "${CMAKE_INSTALL_DOCDIR}"
+        )
+        # Test programs and their data, as examples
+        install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/test/"
+            DESTINATION "${CMAKE_INSTALL_DOCDIR}/examples"
+            FILES_MATCHING
+            PATTERN "*.f90"
+        )
+        install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/files/"
+            DESTINATION "${CMAKE_INSTALL_DOCDIR}/examples/files"
+        )
+    endif()
 endif()
 
 ###############################################################################
@@ -155,8 +185,6 @@ endif()
 
 if(CSV_FORTRAN_BUILD_TESTS)
 
-    # Needed for valgrind (usually only enable_testing() is needed)
-    include(CTest)
     enable_testing()
 
     set(TEST_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/test")
@@ -171,15 +199,16 @@ if(CSV_FORTRAN_BUILD_TESTS)
     )
     set_tests_properties(fcsv_test_setup PROPERTIES FIXTURES_SETUP fcsv_files)
 
-    # Every test program in test/ is built and run. A test passes if it exits normally.
+    # Every test program in test/ is built and run (fpm discovers them the same
+    # way). A test passes if it exits normally.
     file(GLOB FCSV_TEST_SOURCES CONFIGURE_DEPENDS "${TEST_SOURCE_DIR}/*.f90")
     foreach(test_src IN LISTS FCSV_TEST_SOURCES)
         get_filename_component(test_name "${test_src}" NAME_WE)
         add_executable(${test_name} "${test_src}")
         target_link_libraries(${test_name} PRIVATE ${LIBFCSV_NAME})
         target_compile_options(${test_name} PRIVATE
-            ${FCOPTS}
-            $<$<CONFIG:Debug>:${FCOPTS_DEBUG}>
+            ${FCSV_FORTRAN_FLAGS}
+            "$<$<CONFIG:Debug>:${FCSV_FORTRAN_FLAGS_DEBUG}>"
         )
         # keep the test programs' .mod files out of the library's module directory
         set_target_properties(${test_name} PROPERTIES
@@ -209,7 +238,8 @@ if(CSV_FORTRAN_BUILD_TESTS)
     endforeach()
 
     # Build a downstream project that pulls in csv-fortran with add_subdirectory()
-    # (as FetchContent does), then run its test.
+    # (as FetchContent does), then run its test. Uses the same generator,
+    # make program, and compiler as this build.
     set(_fcsv_consumer_options
         "-DCSV_FORTRAN_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
         "-DCMAKE_Fortran_COMPILER=${CMAKE_Fortran_COMPILER}"
@@ -217,12 +247,22 @@ if(CSV_FORTRAN_BUILD_TESTS)
     if(CMAKE_BUILD_TYPE)
         list(APPEND _fcsv_consumer_options "-DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}")
     endif()
+    set(_fcsv_consumer_generator_args --build-generator "${CMAKE_GENERATOR}")
+    if(CMAKE_GENERATOR_PLATFORM)
+        list(APPEND _fcsv_consumer_generator_args --build-generator-platform "${CMAKE_GENERATOR_PLATFORM}")
+    endif()
+    if(CMAKE_GENERATOR_TOOLSET)
+        list(APPEND _fcsv_consumer_generator_args --build-generator-toolset "${CMAKE_GENERATOR_TOOLSET}")
+    endif()
+    if(CMAKE_MAKE_PROGRAM)
+        list(APPEND _fcsv_consumer_generator_args --build-makeprogram "${CMAKE_MAKE_PROGRAM}")
+    endif()
     add_test(NAME cmake_consumer_subdirectory
         COMMAND ${CMAKE_CTEST_COMMAND}
             --build-and-test
                 "${CMAKE_CURRENT_SOURCE_DIR}/cmake/consumer"
                 "${CMAKE_CURRENT_BINARY_DIR}/consumer_subdirectory"
-            --build-generator "${CMAKE_GENERATOR}"
+            ${_fcsv_consumer_generator_args}
             --build-config $<CONFIG>
             --build-options ${_fcsv_consumer_options}
             --test-command ${CMAKE_CTEST_COMMAND} --output-on-failure -C $<CONFIG>
@@ -247,8 +287,7 @@ endif()
 ## Documentation ##############################################################
 ###############################################################################
 
-# TODO: Use add_custom_target() to run FORD against source tree then
-#       use install() to package resulting documentation
+# The API documentation is generated with FORD (see ford.md, or `pixi run docs`).
 
 ###############################################################################
 ## Packaging ##################################################################
@@ -257,13 +296,18 @@ endif()
 # Only when building csv-fortran by itself (not as a subproject)
 if(CSV_FORTRAN_IS_TOP_LEVEL AND CSV_FORTRAN_INSTALL)
 
-# WiX installer search directories (root and binary directories)
-# Note the quotes around the entire combination of option, type specifier, and value
-# -D "WIX_BINARY_DIR:PATH=/Program Files (x86)/WiX Toolset v3.11/bin"
-# Only one of these options is necessary; "/bin" is appended to WIX_ROOT_DIR for detecting WiX binaries
-# If possible, just set WIX_BINARY_DIR to the directory containing candle.exe and light.exe
-set(WIX_BINARY_DIR "/Program Files (x86)/WiX Toolset v3.11/bin" CACHE PATH "Path to WiX binaries")
-set(WIX_ROOT_DIR "/Program Files (x86)/WiX Toolset v3.11" CACHE PATH "Path to WiX installation")
+# FindNSIS.cmake and FindWIX.cmake
+list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+
+if(WIN32)
+    # WiX installer search directories (root and binary directories)
+    # Note the quotes around the entire combination of option, type specifier, and value
+    # -D "WIX_BINARY_DIR:PATH=/Program Files (x86)/WiX Toolset v3.11/bin"
+    # Only one of these options is necessary; "/bin" is appended to WIX_ROOT_DIR for detecting WiX binaries
+    # If possible, just set WIX_BINARY_DIR to the directory containing candle.exe and light.exe
+    set(WIX_BINARY_DIR "/Program Files (x86)/WiX Toolset v3.11/bin" CACHE PATH "Path to WiX binaries")
+    set(WIX_ROOT_DIR "/Program Files (x86)/WiX Toolset v3.11" CACHE PATH "Path to WiX installation")
+endif()
 
 # Set package metadata
 set(CPACK_PACKAGE_NAME "${PROJECT_NAME}")
@@ -283,21 +327,6 @@ set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
 set(CPACK_WIX_UPGRADE_GUID "C4EE52E4-336B-4702-97EA-8F3A192365BF")
 # Base installation directory for the NSIS installer
 set(CPACK_PACKAGE_INSTALL_DIRECTORY "${CPACK_PACKAGE_NAME}-${CPACK_PACKAGE_VERSION}")
-
-# Data files
-install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/files/"
-    DESTINATION files)
-
-# Documentation files
-install(FILES LICENSE README.md
-    DESTINATION doc)
-
-# Test files (source files; test data is in ./files)
-install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/test/"
-    DESTINATION test
-    FILES_MATCHING
-    PATTERN *.f90
-)
 
 list(APPEND CPACK_GENERATOR ZIP)
 
@@ -321,9 +350,9 @@ if(WIN32)
     find_program(NUGET_EXECUTABLE nuget)
     if(NUGET_EXECUTABLE)
 
-        install(FILES LICENSE
+        install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE"
             RENAME LICENSE.txt
-            DESTINATION doc)
+            DESTINATION "${CMAKE_INSTALL_DOCDIR}")
 
         # install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/img/csv-fortran-icon.png"
         #     DESTINATION img)
@@ -366,7 +395,7 @@ if(WIN32)
     endif()
 
     # Set up WIX
-    # These config variables are set at the top of CMakeLists.txt
+    # These config variables are set at the top of the Packaging section
     # set(WIX_BINARY_DIR "/Program Files (x86)/WiX Toolset v3.11/bin" CACHE PATH "Path to WiX binaries")
     # set(WIX_ROOT_DIR "/Program Files (x86)/WiX Toolset v3.11" CACHE PATH "Path to WiX installation")
     find_package(WIX)
@@ -377,7 +406,7 @@ if(WIN32)
         # Manually convert LICENSE to RTF format because WIX/CPack is stupid
         set(WIX_LICENSE_FILE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE.rtf")
         set(CPACK_WIX_LICENSE_RTF "${WIX_LICENSE_FILE}")
-        install(FILES "${WIX_LICENSE_FILE}" DESTINATION doc)
+        install(FILES "${WIX_LICENSE_FILE}" DESTINATION "${CMAKE_INSTALL_DOCDIR}")
         # set(CPACK_WIX_PRODUCT_ICON "${CMAKE_CURRENT_SOURCE_DIR}/img/csv-fortran-icon.ico")
 
         list(APPEND CPACK_GENERATOR WIX)
@@ -420,8 +449,8 @@ else()
             #     "$ORIGIN/../lib/graphviz"
             # )
             # A better solution is to set LD_LIBRARY_PATH when running CPack or `make package`
-            # Exanple: LD_LIBRARY_PATH=./_CPack_Packages/Linux/DEB/Graphviz-2.45.0-Linux/usr/lib/graphviz:${LD_LIBRARY_PATH} make package
-            # Exanple: LD_LIBRARY_PATH=./_CPack_Packages/Linux/DEB/Graphviz-2.45.0-Linux/usr/lib/graphviz:${LD_LIBRARY_PATH} cpack -G DEB
+            # Example: LD_LIBRARY_PATH=./_CPack_Packages/Linux/DEB/Graphviz-2.45.0-Linux/usr/lib/graphviz:${LD_LIBRARY_PATH} make package
+            # Example: LD_LIBRARY_PATH=./_CPack_Packages/Linux/DEB/Graphviz-2.45.0-Linux/usr/lib/graphviz:${LD_LIBRARY_PATH} cpack -G DEB
             # Build multiple packages
             set(CPACK_DEB_COMPONENT_INSTALL ON)
             set(CPACK_DEBIAN_ENABLE_COMPONENT_DEPENDS ON)

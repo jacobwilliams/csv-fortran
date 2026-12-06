@@ -6,7 +6,7 @@
 #  * as an installed package via find_package():
 #    -DCMAKE_PREFIX_PATH=/path/to/install
 
-cmake_minimum_required(VERSION 3.17)
+cmake_minimum_required(VERSION 3.17...4.5)
 project(csv_fortran_consumer LANGUAGES Fortran)
 
 set(CSV_FORTRAN_SOURCE_DIR "" CACHE PATH "csv-fortran source tree to use as a subproject")
