@@ -43,6 +43,37 @@ To use `csv-fortran` within your fpm project, add the following to your `fpm.tom
 csv-fortran = { git="https://github.com/jacobwilliams/csv-fortran.git" }
 ```
 
+#### Development environment with [pixi](https://pixi.sh)
+All the development tools (gfortran, fpm, CMake, FORD, graphviz, lcov) are defined in `pixi.toml`, and CI uses the same environment. Some of the available tasks:
+```bash
+pixi run test                   # fpm tests
+pixi run coverage               # fpm tests with an lcov report (build/coverage.info)
+pixi run cmake-test [Release]   # CMake build + ctest (default: Debug)
+pixi run cmake-consumer         # install, then test find_package(csv-fortran) from another project
+pixi run docs                   # FORD documentation (doc/)
+```
+Use `pixi task list` to see them all.
+
+#### Build with [CMake](https://cmake.org)
+```bash
+cmake -S . -B build
+cmake --build build
+ctest --test-dir build
+cmake --install build --prefix /path/to/install
+```
+This builds the library `fcsv`. To use it from another CMake project, either install it and use `find_package`:
+```cmake
+find_package(csv-fortran REQUIRED)
+target_link_libraries(my_app PRIVATE csv-fortran::fcsv)
+```
+or pull it in directly with `FetchContent` (tests and packaging are skipped when it is a subproject):
+```cmake
+include(FetchContent)
+FetchContent_Declare(csv-fortran GIT_REPOSITORY https://github.com/jacobwilliams/csv-fortran.git GIT_TAG master)
+FetchContent_MakeAvailable(csv-fortran)
+target_link_libraries(my_app PRIVATE csv-fortran::fcsv)
+```
+
 ### Examples
 
 Everything is handled by an object-oriented `csv_file` class. Here is an example for writing a file:
