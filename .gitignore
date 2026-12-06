@@ -38,3 +38,7 @@ bin
 
 # tests
 /*.csv
+
+# pixi environments
+.pixi/*
+!.pixi/config.toml
