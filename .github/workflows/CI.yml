@@ -10,7 +10,8 @@ jobs:
   fpm:
     runs-on: ${{ matrix.os }}
     permissions:
-      contents: write
+      contents: write  # deploy the documentation to gh-pages
+      id-token: write  # OIDC token for the Codecov upload
     strategy:
       fail-fast: false
       matrix:
@@ -35,8 +36,14 @@ jobs:
     - name: Upload coverage report
       uses: codecov/codecov-action@v7
       with:
+        # master is protected, so tokenless uploads are rejected; authenticate
+        # with GitHub OIDC instead (no secret needed, see `id-token: write`)
+        use_oidc: true
+        # upload only the lcov report (don't search for other files or run gcov)
         files: build/coverage.info
-        # token: ${{ secrets.CODECOV_TOKEN }}
+        disable_search: true
+        plugins: noop
+        fail_ci_if_error: true
 
     - name: Build documentation
       run: pixi run docs

@@ -10,7 +10,7 @@ version = "3.0.0"
 build = { cmd = "fpm build", description = "Build the library with fpm" }
 test = { cmd = "fpm test", description = "Run the tests with fpm" }
 test-coverage = { cmd = "fpm test --profile debug --flag -coverage", description = "Run the tests with fpm, instrumented for coverage" }
-coverage = { cmd = "lcov --capture --directory build --base-directory . --include '*/src/*' --output-file build/coverage.info", depends-on = ["test-coverage"], description = "Run the tests and write an lcov report to build/coverage.info" }
+coverage = { cmd = "lcov --capture --directory build --base-directory . --include '*/src/*' --rc geninfo_unexecuted_blocks=1 --output-file build/coverage.info", depends-on = ["test-coverage"], description = "Run the tests and write an lcov report to build/coverage.info" }
 
 # --- documentation ---
 # pixi does not run graphviz's post-link script, so register its plugins first (`dot -c`)
