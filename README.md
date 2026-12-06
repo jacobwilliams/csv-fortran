@@ -28,7 +28,7 @@ cd csv-fortran
 ```
 #### Dependencies
 1. Git
-2. [fpm](https://github.com/fortran-lang/fpm) or [CMake](https://cmake.org)
+2. A Fortran compiler (e.g. gfortran), and [fpm](https://github.com/fortran-lang/fpm) or [CMake](https://cmake.org) 3.17+
 3. [FORD](https://github.com/Fortran-FOSS-Programmers/ford) (optional)
 
 #### Build with [fortran-lang/fpm](https://github.com/fortran-lang/fpm)
@@ -55,24 +55,30 @@ pixi run docs                   # FORD documentation (doc/)
 Use `pixi task list` to see them all.
 
 #### Build with [CMake](https://cmake.org)
+Requires CMake 3.17 or later. The default build type is `Debug` (with runtime checks), so pass `-DCMAKE_BUILD_TYPE=Release` for an optimized library:
 ```bash
-cmake -S . -B build
-cmake --build build
-ctest --test-dir build
-cmake --install build --prefix /path/to/install
+cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Release
+cmake --build build/cmake
+ctest --test-dir build/cmake
+cmake --install build/cmake --prefix /path/to/install
 ```
-This builds the library `fcsv`. To use it from another CMake project, either install it and use `find_package`:
+This builds the library `fcsv` (static by default; use `-DBUILD_SHARED_LIBS=ON` for a shared library). The Fortran module files are installed to `<prefix>/include/csv-fortran`.
+
+To use it from another CMake project, either install it and use `find_package`:
 ```cmake
-find_package(csv-fortran REQUIRED)
+find_package(csv-fortran 4 REQUIRED)
 target_link_libraries(my_app PRIVATE csv-fortran::fcsv)
 ```
-or pull it in directly with `FetchContent` (tests and packaging are skipped when it is a subproject):
+or pull it in directly with `FetchContent`:
 ```cmake
 include(FetchContent)
-FetchContent_Declare(csv-fortran GIT_REPOSITORY https://github.com/jacobwilliams/csv-fortran.git GIT_TAG master)
+FetchContent_Declare(csv-fortran
+    GIT_REPOSITORY https://github.com/jacobwilliams/csv-fortran.git
+    GIT_TAG 4.0.0)
 FetchContent_MakeAvailable(csv-fortran)
 target_link_libraries(my_app PRIVATE csv-fortran::fcsv)
 ```
+When csv-fortran is a subproject, its tests and packaging are skipped (see the `CSV_FORTRAN_BUILD_TESTS` and `CSV_FORTRAN_INSTALL` options).
 
 ### Examples
 
