@@ -84,3 +84,34 @@ jobs:
         branch: gh-pages # The branch the action should deploy to.
         folder: doc  # The folder the action should deploy.
         single-commit: true
+
+  CMake:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        gcc_v: [14]
+        build_type: [Debug, Release]
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+
+    - name: Setup Fortran compiler
+      uses: fortran-lang/setup-fortran@v1.10.0
+      with:
+        compiler: gcc
+        version: ${{ matrix.gcc_v }}
+
+    - name: Configure
+      run: cmake -S . -B build-cmake -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+
+    - name: Build
+      run: cmake --build build-cmake --parallel
+
+    - name: Test
+      run: ctest --test-dir build-cmake --output-on-failure
+
+    - name: Install
+      run: cmake --install build-cmake --prefix "${{ runner.temp }}/csv-fortran"
