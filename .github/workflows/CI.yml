@@ -10,11 +10,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        gcc_v: [12, 13]  # gfortran versions to test
+        gcc_v: [14] # Version of GFortran we want to use.
         python-version: [3.12]
-    env:
-      FC: gfortran-${{ matrix.gcc_v }}
-      GCC_V: ${{ matrix.gcc_v }}
 
     steps:
     - name: Checkout code
@@ -23,13 +20,11 @@ jobs:
         submodules: recursive
 
     - name: Install Python
-      if: contains( matrix.gcc_v, 12 )
       uses: actions/setup-python@v5.4.0 # Use pip to install latest CMake, & FORD/Jin2For, etc.
       with:
         python-version: ${{ matrix.python-version }}
 
     - name: Setup Graphviz
-      if: contains( matrix.gcc_v, 12 )
       uses: ts-graphviz/setup-graphviz@v1
 
     - name: Setup Fortran Package Manager
@@ -37,50 +32,53 @@ jobs:
       with:
         github-token: ${{ secrets.GITHUB_TOKEN }}
 
+    - name: Setup Fortran compiler
+      uses: fortran-lang/setup-fortran@v1.10.0
+      with:
+        compiler: gcc
+        version: ${{ matrix.gcc_v }}
+
     - name: Install Python dependencies
-      if: contains( matrix.gcc_v, 12 )
+      if: contains( matrix.os, 'ubuntu')
       run: |
         python -m pip install --upgrade pip
         pip install ford numpy matplotlib
         if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
 
-    - name: Install GFortran Linux
+    - name: Install coverage tools
+      if: contains( matrix.os, 'ubuntu')
       run: |
         sudo apt-get install lcov
-        sudo update-alternatives \
-           --install /usr/bin/gcc gcc /usr/bin/gcc-${{ matrix.gcc_v }} 100 \
-           --slave /usr/bin/gfortran gfortran /usr/bin/gfortran-${{ matrix.gcc_v }} \
-           --slave /usr/bin/gcov gcov /usr/bin/gcov-${{ matrix.gcc_v }}
-
-    # - name: Compile
-    #   run: fpm build --profile release
 
     - name: Run tests
-      run: fpm test --profile debug --flag -coverage
+      run: fpm test --profile debug --flag "-coverage"
 
     - name: Create coverage report
-      if: contains( matrix.gcc_v, 12 )
       run: |
-        mkdir -p ${{ env.COV_DIR }}
-        mv ./build/gfortran_*/*/* ${{ env.COV_DIR }}
-        lcov --capture --initial --base-directory . --directory ${{ env.COV_DIR }} --output-file ${{ env.COV_DIR }}/coverage.base
-        lcov --capture           --base-directory . --directory ${{ env.COV_DIR }} --output-file ${{ env.COV_DIR }}/coverage.capture
-        lcov --add-tracefile ${{ env.COV_DIR }}/coverage.base --add-tracefile ${{ env.COV_DIR }}/coverage.capture --output-file ${{ env.COV_DIR }}/coverage.info
+        mkdir -p "${COV_DIR}"
+        find build -name '*.gcda' -o -name '*.gcno' | while read -r f; do
+          cp "$f" "${COV_DIR}/"
+        done
+        # we want to skip the files that start with 'build_dependencies' because they are not part of the source code
+        find "$COV_DIR" -name "build_dependencies*" -exec rm -rf {} +
+        find "$COV_DIR" -name "test_*" -exec rm -rf {} +
+        lcov --capture --initial --base-directory . --directory "${COV_DIR}" --output-file "${COV_DIR}/coverage.base"
+        lcov --capture           --base-directory . --directory "${COV_DIR}" --output-file "${COV_DIR}/coverage.capture"
+        lcov --add-tracefile "${COV_DIR}/coverage.base" --add-tracefile "${COV_DIR}/coverage.capture" --output-file "${COV_DIR}/coverage.info"
       env:
         COV_DIR: build/coverage
 
     - name: Upload coverage report
-      if: contains( matrix.gcc_v, 12 )
-      uses: codecov/codecov-action@v3
+      uses: codecov/codecov-action@v5
       with:
         files: build/coverage/coverage.info
+        # token: ${{ secrets.CODECOV_TOKEN }}
 
     - name: Build documentation
-      if: contains( matrix.gcc_v, 12 )
-      run: ford ./ford.md
+      run: ford ./ford.md --externalize
 
     - name: Deploy Documentation
-      if: contains( matrix.gcc_v, 12 ) && github.ref == 'refs/heads/master'
+      if: github.ref == 'refs/heads/master'
       uses: JamesIves/github-pages-deploy-action@v4.7.3
       with:
         branch: gh-pages # The branch the action should deploy to.
