@@ -1,5 +1,5 @@
 name = "csv-fortran"
-version = "4.0.0"
+version = "4.0.1"
 author = "Jacob Williams"
 maintainer = "Jacob Williams"
 copyright = "Copyright (c) 2017-2023, Jacob Williams"

@@ -74,7 +74,7 @@ or pull it in directly with `FetchContent`:
 include(FetchContent)
 FetchContent_Declare(csv-fortran
     GIT_REPOSITORY https://github.com/jacobwilliams/csv-fortran.git
-    GIT_TAG 4.0.0)
+    GIT_TAG 4.0.1)
 FetchContent_MakeAvailable(csv-fortran)
 target_link_libraries(my_app PRIVATE csv-fortran::fcsv)
 ```
