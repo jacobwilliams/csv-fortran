@@ -6,8 +6,48 @@ platforms = ["osx-arm64", "linux-64", "osx-64", "win-64"]
 version = "3.0.0"
 
 [tasks]
+# --- fpm ---
+build = { cmd = "fpm build", description = "Build the library with fpm" }
+test = { cmd = "fpm test", description = "Run the tests with fpm" }
+test-coverage = { cmd = "fpm test --profile debug --flag -coverage", description = "Run the tests with fpm, instrumented for coverage" }
+coverage = { cmd = "lcov --capture --directory build --base-directory . --include '*/src/*' --output-file build/coverage.info", depends-on = ["test-coverage"], description = "Run the tests and write an lcov report to build/coverage.info" }
+
+# --- documentation ---
+# pixi does not run graphviz's post-link script, so register its plugins first (`dot -c`)
+graphviz-setup = { cmd = "dot -c", description = "Register the graphviz layout plugins (needed by FORD)" }
+docs = { cmd = "ford ./ford.md --externalize", depends-on = ["graphviz-setup"], description = "Build the documentation with FORD" }
+
+# --- CMake ---
+[tasks.cmake-build]
+description = "Configure and build with CMake"
+args = [{ arg = "build_type", default = "Debug" }]
+cmd = "cmake -S . -B build/cmake/{{ build_type }} -DCMAKE_BUILD_TYPE={{ build_type }} && cmake --build build/cmake/{{ build_type }} --parallel"
+
+[tasks.cmake-test]
+description = "Build and run the CMake tests (ctest)"
+args = [{ arg = "build_type", default = "Debug" }]
+cmd = "ctest --test-dir build/cmake/{{ build_type }} --output-on-failure"
+depends-on = [{ task = "cmake-build", args = ["{{ build_type }}"] }]
+
+[tasks.cmake-install]
+description = "Install the CMake build to build/cmake/install-<build_type>"
+args = [{ arg = "build_type", default = "Debug" }]
+cmd = "cmake --install build/cmake/{{ build_type }} --prefix build/cmake/install-{{ build_type }}"
+depends-on = [{ task = "cmake-build", args = ["{{ build_type }}"] }]
+
+[tasks.cmake-consumer]
+description = "Build and test a downstream project against the installed package (find_package)"
+args = [{ arg = "build_type", default = "Debug" }]
+cmd = """cmake -S cmake/consumer -B build/cmake/consumer-{{ build_type }} -DCMAKE_BUILD_TYPE={{ build_type }} -DCMAKE_PREFIX_PATH=$PWD/build/cmake/install-{{ build_type }} \
+ && cmake --build build/cmake/consumer-{{ build_type }} \
+ && ctest --test-dir build/cmake/consumer-{{ build_type }} --output-on-failure"""
+depends-on = [{ task = "cmake-install", args = ["{{ build_type }}"] }]
+
 
 [dependencies]
 gfortran = ">=16.2.0,<16.3"
 fpm = ">=0.14.0,<0.15"
 cmake = ">=4.5.1,<5"
+ford = ">=7.0.13,<8"
+graphviz = ">=14.1.2,<15"
+lcov = ">=2.5,<3"

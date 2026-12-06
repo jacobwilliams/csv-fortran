@@ -208,6 +208,27 @@ if(CSV_FORTRAN_BUILD_TESTS)
         )
     endforeach()
 
+    # Build a downstream project that pulls in csv-fortran with add_subdirectory()
+    # (as FetchContent does), then run its test.
+    set(_fcsv_consumer_options
+        "-DCSV_FORTRAN_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+        "-DCMAKE_Fortran_COMPILER=${CMAKE_Fortran_COMPILER}"
+    )
+    if(CMAKE_BUILD_TYPE)
+        list(APPEND _fcsv_consumer_options "-DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}")
+    endif()
+    add_test(NAME cmake_consumer_subdirectory
+        COMMAND ${CMAKE_CTEST_COMMAND}
+            --build-and-test
+                "${CMAKE_CURRENT_SOURCE_DIR}/cmake/consumer"
+                "${CMAKE_CURRENT_BINARY_DIR}/consumer_subdirectory"
+            --build-generator "${CMAKE_GENERATOR}"
+            --build-config $<CONFIG>
+            --build-options ${_fcsv_consumer_options}
+            --test-command ${CMAKE_CTEST_COMMAND} --output-on-failure -C $<CONFIG>
+    )
+    set_tests_properties(cmake_consumer_subdirectory PROPERTIES TIMEOUT 300)
+
 endif()
 
 ###############################################################################
